@@ -1,0 +1,6 @@
+# Herdr App が生成する状態や同梱ファイルは管理しない。
+*
+!.gitignore
+!settings.json
+!/themes/
+!/themes/solarized-light.json

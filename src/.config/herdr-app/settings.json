@@ -1,0 +1,8 @@
+{
+  "appearance": "light",
+  "font_size": 15,
+  "theme": "solarized-light",
+  "sounds": {
+    "enabled": true
+  }
+}

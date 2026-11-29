@@ -14,6 +14,17 @@ herdr_config_error() {
     exit 1
 }
 
+install_herdr_app_config() {
+    local app_home="${HERDR_APP_HOME:-${HOME}/.config/herdr-app}"
+    local config="src/.config/herdr-app"
+    local theme="themes/solarized-light.json"
+
+    mkdir -p "${app_home}/themes"
+    install_agent_file "${config}/${theme}" "${app_home}/${theme}"
+    # App の設定画面からも書き込まれるので、symlink ではなく設定キーをマージする。
+    merge_json_config "${config}/settings.json" "${app_home}/settings.json"
+}
+
 install_herdr_integrations() {
     herdr integration install codex
     herdr integration install claude
