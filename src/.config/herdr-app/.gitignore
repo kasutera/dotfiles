@@ -4,4 +4,10 @@
 !settings.json
 !/themes/
 !/themes/solarized-light.json
-!install-report-ui.py
+!LICENSE.herdr-app
+!/layouts/
+!/layouts/dotfiles-work.json
+!/mods/
+!/mods/dotfiles-work-agents/
+!/mods/dotfiles-work-agents/main.js
+!/mods/dotfiles-work-agents/mod.json
