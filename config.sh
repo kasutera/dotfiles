@@ -85,35 +85,14 @@ done
 
 install_skills
 
-HERDR_APP_AVAILABLE=0
 if type herdr-app >/dev/null 2>&1 ||
     [[ -x "${HOME}/.local/bin/herdr-app" ||
         -x "${HOME}/Applications/Herdr.app/Contents/MacOS/Herdr" ||
         -x /Applications/Herdr.app/Contents/MacOS/Herdr ]]; then
     install_herdr_app_config
-    HERDR_APP_AVAILABLE=1
-fi
-
-# App と TUI が同居しているとき、TUI のサーバーとフックを設定するのは
-# TUI ペイン内で実行した場合だけ。App の設定に TUI サーバーは不要。
-# TUI integration はエージェントの設定を更新するため、一般設定より先に適用する。
-HERDR_AVAILABLE=0
-if ((!HERDR_APP_AVAILABLE)) || [[ "${HERDR_ENV:-}" == 1 ]]; then
-    if type herdr >/dev/null 2>&1; then
-        mkdir -p ~/.config/herdr/
-        install_herdr_integrations
-        ensure_herdr_pane_id_labeler
-        HERDR_AVAILABLE=1
-    else
-        echo "WARNING: herdr not found; skipped Herdr TUI integration/configuration" >&2
-    fi
 fi
 
 install_agent_configs
-
-if ((HERDR_AVAILABLE)); then
-    install_herdr_agent_configs "${IS_REMOTE}"
-fi
 
 ln -sf "${PWD}/src/.vimrc" ~/.config/nvim/init.vim
 
