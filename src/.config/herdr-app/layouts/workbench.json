@@ -19,6 +19,16 @@
     "width": 1,
     "color": "border"
   },
+  "floating": [
+    {
+      "id": "better-alerts",
+      "content": {
+        "mod": "better-alerts"
+      },
+      "edge": "bottom",
+      "align": "end"
+    }
+  ],
   "children": [
     {
       "id": "sidebar",

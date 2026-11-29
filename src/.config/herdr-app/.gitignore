@@ -11,3 +11,10 @@
 !/mods/workbench-agents/
 !/mods/workbench-agents/main.js
 !/mods/workbench-agents/mod.json
+!/mods/better-alerts/
+!/mods/better-alerts/LICENSE
+!/mods/better-alerts/NOTICE
+!/mods/better-alerts/*.js
+!/mods/better-alerts/mod*.json
+!/mods/better-alerts/helper/
+!/mods/better-alerts/helper/*
