@@ -143,4 +143,5 @@ install_herdr_agent_configs() {
     mkdir -p "${HOME}/.claude/hooks/" "${HOME}/.codex/"
     ln -sf "${PWD}/${HERDR_CLEAR_SCRIPT}" "${HOME}/.claude/hooks/herdr-clear-metadata.sh"
     ln -sf "${PWD}/${HERDR_CLEAR_SCRIPT}" "${HOME}/.codex/herdr-clear-metadata.sh"
+    python3 "${PWD}/${config}/install-report-ui.py" "${app_home}"
 }
