@@ -7,9 +7,9 @@ install_herdr_app_config() {
 
     for file in \
         themes/solarized-light.json \
-        layouts/dotfiles-work.json \
-        mods/dotfiles-work-agents/main.js \
-        mods/dotfiles-work-agents/mod.json; do
+        layouts/workbench.json \
+        mods/workbench-agents/main.js \
+        mods/workbench-agents/mod.json; do
         mkdir -p "${app_home}/${file%/*}"
         install_agent_file "${config}/${file}" "${app_home}/${file}"
     done

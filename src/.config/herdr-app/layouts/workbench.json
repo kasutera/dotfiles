@@ -65,7 +65,7 @@
               },
               "min": 90,
               "content": {
-                "mod": "dotfiles-work-agents"
+                "mod": "workbench-agents"
               }
             }
           ]

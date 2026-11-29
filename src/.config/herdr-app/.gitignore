@@ -6,8 +6,8 @@
 !/themes/solarized-light.json
 !LICENSE.herdr-app
 !/layouts/
-!/layouts/dotfiles-work.json
+!/layouts/workbench.json
 !/mods/
-!/mods/dotfiles-work-agents/
-!/mods/dotfiles-work-agents/main.js
-!/mods/dotfiles-work-agents/mod.json
+!/mods/workbench-agents/
+!/mods/workbench-agents/main.js
+!/mods/workbench-agents/mod.json
