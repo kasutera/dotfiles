@@ -11,9 +11,9 @@ input=$(cat)
 CYAN='\033[36m'
 MAGENTA='\033[95m'
 YELLOW='\033[33m'
-WHITE='\033[37m'
+WHITE='\033[39m'
 GREEN='\033[92m'
-DIM='\033[90m'
+DIM='\033[2m'
 RESET='\033[0m'
 
 # Format a unix epoch as local time. Handles both BSD date (-r) and GNU
