@@ -306,8 +306,7 @@ export default class Agents extends View {
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
-      // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+      // The terminal address, as `hc send` takes it: `t7` here, `vps/t7` on another machine.
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
@@ -375,7 +374,7 @@ export default class Agents extends View {
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(h_flex().min_w(0).gap(9).items_center()
             .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-            .when(Boolean(machine), el => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
+            .child(div().flex_none().text_size(10).text_color(t.dim).child(a.address))
             .when(subs.length > 0, el => el.child(fold(a, subs)))
             .when(this.hovered === a.address, el => el.child(pin))
             .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
