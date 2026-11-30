@@ -371,14 +371,16 @@ export default class Agents extends View {
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
           })).child(pic)))
+        // Everything after the name sits on the name's line, so the detail line below keeps the full width.
         .child(v_flex().flex_1().min_w(0).gap(3)
-          .child(div().truncate().text_color(idle ? t.muted : t.foreground).child(name))
-          .when(full && Boolean(more), el => el.child(div().truncate().text_size(12).text_color(t.dim).child(more))))
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+          .child(h_flex().min_w(0).gap(9).items_center()
+            .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+            .when(Boolean(machine), el => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
+            .when(subs.length > 0, el => el.child(fold(a, subs)))
+            .when(this.hovered === a.address, el => el.child(pin))
+            .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
+            .child(this.status(t, a, byPriority && !isPinned)))
+          .when(full && Boolean(more), el => el.child(div().truncate().text_size(12).text_color(t.dim).child(more))));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
