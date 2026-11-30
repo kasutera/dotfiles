@@ -23,6 +23,12 @@ install_herdr_app_config() {
         mkdir -p "${app_home}/${file%/*}"
         install_agent_file "${config}/${file}" "${app_home}/${file}"
     done
+
+    # Iosevka faces with the Japanese glyphs from Sarasa Term J.
+    mkdir -p "${app_home}/fonts" || return
+    tar -xzf "${config}/TerminalExtendedJ.tar.gz" -C "${app_home}/fonts" || return
+    cp "${config}/LICENSE.iosevka" "${config}/LICENSE.sarasa" "${app_home}/fonts/" || return
+
     # App の設定画面からも書き込まれるので、symlink ではなく設定キーをマージする。
     merge_json_config "${config}/settings.json" "${app_home}/settings.json"
 }

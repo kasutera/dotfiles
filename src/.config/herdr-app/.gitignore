@@ -5,6 +5,10 @@
 !/themes/
 !/themes/solarized-light.json
 !LICENSE.herdr-app
+!LICENSE.iosevka
+!LICENSE.sarasa
+!TerminalExtendedJ.tar.gz
+!build-terminal-fonts.py
 !/layouts/
 !/layouts/workbench.json
 !/mods/

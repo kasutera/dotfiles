@@ -1,6 +1,14 @@
 {
   "appearance": "light",
+  "zoom": 1,
+  "font": "Terminal Extended J",
   "font_size": 15,
+  "font_weight": 300,
+  "font_weight_bold": 500,
+  "font_ligatures": false,
+  "terminal_line_height": 1,
+  "terminal_cell_width": 1,
+  "minimum_contrast": 1,
   "theme": "solarized-light",
   "sounds": {
     "enabled": true
