@@ -1,14 +1,17 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# dependencies = ["fonttools==4.69.1"]
+# dependencies = ["fonttools==4.69.1", "uharfbuzz==0.57.0"]
 # ///
 """Add Sarasa Term J glyphs to the original Terminal Extended Local faces."""
 import argparse
 from pathlib import Path
 
+import uharfbuzz as hb
+from fontTools.otlLib.builder import buildCoverage, buildLookup, buildSingleSubstSubtable
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+from fontTools.ttLib.tables import otTables
 
 # Match Iosevka's visual weight: Herdr uses Light for normal text and Medium for bold.
 FACES = {
@@ -36,12 +39,85 @@ def is_japanese(cp):
     return cp in JIS_SUPPLEMENT or any(start <= cp <= end for start, end in JAPANESE_BLOCKS)
 
 
-def combine(base, source):
+# Longest matches first. The JavaScript set distinguishes strict comparisons
+# with three strokes; the default set draws <= and >= as comparisons.
+OPERATORS = ("===", "!==", "<->", "==", "!=", "<=", ">=", "->", "=>", "<-")
+
+
+def restrict_ligatures(base, original_path):
+    shaper = hb.Font(hb.Face(original_path.read_bytes()))
+    cmap, order = base.getBestCmap(), base.getGlyphOrder()
+    glyph_map = base.getReverseGlyphMap()
+    table = base["GSUB"].table
+    lookups = table.LookupList.Lookup
+    rules = []
+    for operator in (*OPERATORS, "---"):
+        buf = hb.Buffer()
+        buf.add_str(operator)
+        buf.guess_segment_properties()
+        strict = operator in ("===", "!==")
+        hb.shape(shaper, buf, {"calt": not strict, "JSPT": strict, "liga": False, "dlig": False})
+        inputs = [cmap[ord(c)] for c in operator]
+        outputs = [order[g.codepoint] for g in buf.glyph_infos]
+        assert [g.cluster for g in buf.glyph_infos] == list(range(len(inputs))), operator
+        assert outputs != inputs, operator
+        if operator == "---":
+            hyphen = inputs[0]
+            start, middle, end = outputs
+            continue
+        rule = otTables.ContextSubst()
+        rule.Format = 3
+        rule.Coverage = [buildCoverage([name], glyph_map) for name in inputs]
+        rule.GlyphCount = len(inputs)
+        rule.SubstLookupRecord = []
+        for i, (before, after) in enumerate(zip(inputs, outputs)):
+            if before != after:
+                record = otTables.SubstLookupRecord()
+                record.SequenceIndex = i
+                record.LookupListIndex = len(lookups)
+                rule.SubstLookupRecord.append(record)
+                lookups.append(buildLookup([buildSingleSubstSubtable({before: after})]))
+        rule.SubstCount = len(rule.SubstLookupRecord)
+        rules.append(rule)
+
+    # Match one cell at a time so any length joins without changing cell advances.
+    # Run after the arrow lookup so its hyphens are not matched here.
+    hyphen_rules = []
+    for behind, ahead, replacement in (
+        ([start, middle], [hyphen], middle),
+        ([start, middle], [], end),
+        ([], [hyphen], start),
+    ):
+        rule = otTables.ChainContextSubst()
+        rule.Format = 3
+        rule.BacktrackCoverage = [buildCoverage(behind, glyph_map)] if behind else []
+        rule.BacktrackGlyphCount = len(rule.BacktrackCoverage)
+        rule.InputCoverage = [buildCoverage([hyphen], glyph_map)]
+        rule.InputGlyphCount = 1
+        rule.LookAheadCoverage = [buildCoverage(ahead, glyph_map)] if ahead else []
+        rule.LookAheadGlyphCount = len(rule.LookAheadCoverage)
+        record = otTables.SubstLookupRecord()
+        record.SequenceIndex = 0
+        record.LookupListIndex = len(lookups)
+        lookups.append(buildLookup([buildSingleSubstSubtable({hyphen: replacement})]))
+        rule.SubstLookupRecord = [record]
+        rule.SubstCount = 1
+        hyphen_rules.append(rule)
+
+    # Retain the original ccmp/locl data. Subsetting prunes the old calt glyphs.
+    feature = next(record.Feature for record in table.FeatureList.FeatureRecord if record.FeatureTag == "calt")
+    feature.LookupListIndex = [len(lookups), len(lookups) + 1]
+    feature.LookupCount = 2
+    lookups.extend([buildLookup(rules), buildLookup(hyphen_rules)])
+    table.LookupList.LookupCount = len(lookups)
+
+
+def combine(base, source, original_path):
     assert source['head'].unitsPerEm == base['head'].unitsPerEm
     # The full Iosevka ligature set alone takes most of the TrueType glyph slots.
-    # Keep every mapped character and non-ligature shaping used by Workbench.
+    restrict_ligatures(base, original_path)
     options = subset.Options(glyph_names=True, name_IDs=['*'], name_languages=['*'])
-    options.layout_features = ['ccmp', 'locl', 'mark', 'mkmk', 'kern']
+    options.layout_features = ['calt', 'ccmp', 'locl', 'mark', 'mkmk', 'kern']
     sub = subset.Subsetter(options=options)
     sub.populate(unicodes=base.getBestCmap())
     sub.subset(base)
@@ -93,8 +169,9 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     for style, source_style in FACES.items():
         filename = f'TerminalExtendedLocal-{style}.ttf'
-        with TTFont(args.original / filename) as font, TTFont(args.sarasa / f'SarasaTermJ-{source_style}.ttf') as sarasa:
-            combine(font, sarasa)
+        original_path = args.original / filename
+        with TTFont(original_path) as font, TTFont(args.sarasa / f'SarasaTermJ-{source_style}.ttf') as sarasa:
+            combine(font, sarasa, original_path)
             font.save(args.output / filename)
 
 
