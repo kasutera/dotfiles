@@ -171,7 +171,7 @@ Stop)
     [[ ${#unwatched[@]} -gt 0 ]] || exit 0
     jq -nc --arg urls "${unwatched[*]}" '{
         decision: "block",
-        reason: "開いた PR に見張りがありません: \($urls)。PR ごとに `pr-wait <URL>` を Bash の run_in_background で張ってから終えてください。見張らない理由があれば、それを書いて終えてかまいません。"
+        reason: "開いた PR に見張りがありません: \($urls)。PR ごとに `pr-wait <URL>` を Bash の run_in_background で張ってから終えてください。見張りの要らない PR は `gh pr ready --undo <URL>` で draft に戻せば、以後は止めません。"
     }'
     ;;
 SessionStart)
