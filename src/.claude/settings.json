@@ -11,5 +11,42 @@
     "command": "bash \"$HOME/.claude/statusline-command.sh\""
   },
   "subagentPromptCacheTtl": "1h",
-  "autoCompactWindow": 400000
+  "autoCompactWindow": 400000,
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/pr-watch.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/pr-watch.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/pr-watch.sh\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
 }

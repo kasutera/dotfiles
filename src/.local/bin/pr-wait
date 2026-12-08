@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# PR が次に動くまで待ち、何が起きたかを 1〜3 行だけ出して終わる。
+# Claude Code の Bash を run_in_background で張り、終了通知で CI 失敗やマージに気付くために使う。
+# `gh event listen` で変化を待ち、使えないアカウントや切断中は一定間隔の読み直しで補う。
+# イベントは読み直しのきっかけにだけ使い、判定は毎回 PR の現状 (state, mergeable,
+# checks, reviews, head) から行う。
+#
+# Usage: pr-wait [--timeout DURATION] [--interval SECONDS] [--fresh] <PR 番号 | PR の URL>
+#   --timeout DURATION  この時間で諦める (30s, 10m, 2h, 秒数)。既定は無制限
+#   --interval SECONDS  イベントが使えないときの読み直し間隔 (既定 60)
+#   --fresh             同じ head で報告済みの結果 (pass, fail, conflict) も報告し直す
+#
+# 終了コード:
+#   0 CI がすべて pass   1 CI の失敗あり   3 merged      4 closed
+#   5 衝突               6 レビュー提出     8 timeout
+#   2 引数の誤り         9 PR を読めない (起動時、または 5 回続けて)
+#
+# push で head が変わっても終わらず、新しい head の CI を待つ。
+# 全件 pass は、1 間隔あけて check の集合が変わらないことを確かめてから報告する。
+# 同じ head の pass / conflict と、同じ失敗 (check と完了時刻が同じ) は 1 度だけ報告する。
+# 張り直したとき同じ結果ですぐ終わらず、マージや次の変化を待ち続けるため。
+# 動いている間は ${XDG_RUNTIME_DIR:-~/.local/state}/pr-wait/<host>_<owner>_<repo>_<番号>.<pid>
+# (小文字) を置く
+# (~/.claude/hooks/pr-watch.sh の Stop hook が見張りの有無をこれで判定する)。
+set -euo pipefail
+
+usage() {
+    sed -n '8,11p' "$0" >&2
+    exit 2
+}
+
+timeout_s=0
+interval=60
+fresh=false
+pr=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    --timeout)
+        [[ $# -ge 2 ]] || usage
+        timeout_s="$2"
+        shift 2
+        ;;
+    --timeout=*)
+        timeout_s="${1#*=}"
+        shift
+        ;;
+    --interval)
+        [[ $# -ge 2 ]] || usage
+        interval="$2"
+        shift 2
+        ;;
+    --fresh)
+        fresh=true
+        shift
+        ;;
+    -h | --help) usage ;;
+    -*) usage ;;
+    *)
+        [[ -z "${pr}" ]] || usage
+        pr="$1"
+        shift
+        ;;
+    esac
+done
+[[ -n "${pr}" ]] || usage
+[[ "${interval}" =~ ^[0-9]+$ ]] || usage
+interval=$((10#${interval}))
+[[ "${interval}" -gt 0 ]] || usage
+
+# 08m のような 0 始まりも 10 進として読む。
+[[ "${timeout_s}" =~ ^([0-9]+)([smh]?)$ ]] || usage
+case "${BASH_REMATCH[2]}" in
+m) timeout_s=$((10#${BASH_REMATCH[1]} * 60)) ;;
+h) timeout_s=$((10#${BASH_REMATCH[1]} * 3600)) ;;
+*) timeout_s=$((10#${BASH_REMATCH[1]})) ;;
+esac
+
+for cmd in gh jq timeout; do
+    type "${cmd}" >/dev/null 2>&1 || {
+        echo "ERROR: ${cmd} not found" >&2
+        exit 9
+    }
+done
+
+# gh の hint や進捗は stderr に出るので、すべて捨てる。読み取りは 30 秒で打ち切る。
+gh_read() {
+    timeout 30 gh "$@" 2>/dev/null
+}
+
+url="$(gh_read pr view "${pr}" --json url --jq .url 2>/dev/null)" || {
+    echo "ERROR: cannot read PR ${pr}" >&2
+    exit 9
+}
+[[ "${url}" =~ ^https://([^/]+)/([^/]+)/([^/]+)/pull/([0-9]+)$ ]] || {
+    echo "ERROR: unexpected PR URL ${url}" >&2
+    exit 9
+}
+# hooks/pr-watch.sh と同じ形の ID (host_owner_repo_番号、小文字)。
+key="${BASH_REMATCH[1]}_${BASH_REMATCH[2]}_${BASH_REMATCH[3]}_${BASH_REMATCH[4]}"
+key="${key,,}"
+
+run_dir="${XDG_RUNTIME_DIR:-${HOME}/.local/state}/pr-wait"
+reported_dir="${XDG_STATE_HOME:-${HOME}/.local/state}/pr-watch/reported"
+(umask 077 && mkdir -p "${run_dir}" "${reported_dir}")
+chmod 700 "${run_dir}" "${reported_dir%/*}" "${reported_dir}" 2>/dev/null || true
+pid_file="${run_dir}/${key}.$$"
+work_dir="$(mktemp -d)"
+fifo="${work_dir}/events"
+mkfifo "${fifo}"
+listener_pid=""
+
+stop_listener() {
+    if [[ -n "${listener_pid}" ]]; then
+        pkill -TERM -P "${listener_pid}" 2>/dev/null || true
+        kill "${listener_pid}" 2>/dev/null || true
+        listener_pid=""
+    fi
+}
+cleanup() {
+    stop_listener
+    rm -f "${pid_file}"
+    rm -rf "${work_dir}"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+echo $$ >"${pid_file}"
+
+# 読み書きで開くと、書き手がいなくても EOF にならず、open でも止まらない。
+exec 3<>"${fifo}"
+
+events=com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+events+=,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1
+events+=,com.github.pull_request.check_suite.status.changed.v1
+
+# 1 行ずつ fifo に流す: "E <type>" はイベント、"S" は gh の状態表示 (attach や再接続)、
+# "X <code>" は gh の終了。どれも読み直しのきっかけにする。
+listener_started=0
+events_usable=true
+start_listener() {
+    listener_started=${SECONDS}
+    (
+        set +e
+        gh event listen --resource "${url}" --event "${events}" --follow \
+            --jq '"E " + .type' 2> >(while IFS= read -r _; do echo S; done)
+        echo "X $?"
+    ) >"${fifo}" &
+    listener_pid=$!
+}
+
+base_head=""
+base_reviews=""
+read_failures=0
+# 全件 pass を初めて見た時刻と check の名前の集合。push の直後は一部の check しか
+# 登録されていないことがあるので、1 間隔あけて同じ集合のまま pass なら終わる。
+pass_names=""
+pass_seen=0
+
+finish() {
+    local code="$1"
+    shift
+    printf '%s\n' "$@"
+    exit "${code}"
+}
+
+# 現状を読み、終わる条件に当たれば finish する。head と CI は同じ応答から読み、
+# 取り違えないようにする。読めない回が 5 回続いたら諦める。
+check_state() {
+    local view state mergeable head reviews n failed fail_sig pending names head_changed=false
+    # shellcheck disable=SC2016 # $checks は jq の変数
+    view="$(gh_read pr view "${url}" --json state,mergeable,headRefOid,reviews,statusCheckRollup --jq '
+        def ok: . == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL";
+        [.statusCheckRollup[]?
+         | if .__typename == "StatusContext" then
+               {name: .context, link: (.targetUrl // ""), at: (.createdAt // ""),
+                bucket: (if .state == "SUCCESS" then "pass"
+                         elif .state == "PENDING" or .state == "EXPECTED" then "pending"
+                         else "fail" end), why: (.state | ascii_downcase)}
+           else
+               {name, link: (.detailsUrl // ""), at: (.completedAt // ""),
+                bucket: (if .status != "COMPLETED" then "pending"
+                         elif (.conclusion | ok) then "pass" else "fail" end),
+                why: ((.conclusion // "") | ascii_downcase)}
+           end] as $checks
+        | {state, mergeable, head: .headRefOid,
+           reviews: [.reviews[]? | select(.state != "PENDING") | (.id // "\(.author.login) \(.submittedAt)")] | sort,
+           last: ([.reviews[]? | select(.state != "PENDING")] | last
+                  | if . then "\(.author.login) \(.state)" else "" end),
+           checks: $checks}')" || view=""
+    if [[ -z "${view}" ]]; then
+        read_failures=$((read_failures + 1))
+        [[ "${read_failures}" -lt 5 ]] || finish 9 "cannot read PR 5 times in a row: ${url}"
+        return 0
+    fi
+    read_failures=0
+    state="$(jq -r .state <<<"${view}")"
+    mergeable="$(jq -r .mergeable <<<"${view}")"
+    head="$(jq -r .head <<<"${view}")"
+    reviews="$(jq -c .reviews <<<"${view}")"
+
+    case "${state}" in
+    MERGED) finish 3 "merged: ${url}" ;;
+    CLOSED) finish 4 "closed (not merged): ${url}" ;;
+    esac
+
+    if [[ -z "${base_head}" ]]; then
+        base_head="${head}"
+        base_reviews="${reviews}"
+    elif [[ "${head}" != "${base_head}" ]]; then
+        # 別の push (多くは自分の直し) では終わらず、新しい head の CI を待ち続ける。
+        base_head="${head}"
+        head_changed=true
+    fi
+    if [[ "$(jq -n --argjson a "${base_reviews}" --argjson b "${reviews}" '$b - $a | length')" -gt 0 ]]; then
+        finish 6 "review submitted: ${url}" "$(jq -r .last <<<"${view}")"
+    fi
+
+    if [[ "${mergeable}" == CONFLICTING ]] && ! already_reported "${head} conflict"; then
+        record "${head} conflict"
+        finish 5 "merge conflict: ${url}"
+    fi
+
+    # checks が 0 件か pending があるうちは待ち続ける。
+    n="$(jq '.checks | length' <<<"${view}")"
+    if [[ "${n}" -eq 0 || "${head_changed}" == true ]]; then
+        pass_names=""
+        [[ "${n}" -gt 0 ]] || return 0
+    fi
+    failed="$(jq -r '[.checks[] | select(.bucket == "fail")]
+        | (.[:2][] | "\(.name) (\(.why)): \(.link)"),
+          (if length > 2 then "and \(length - 2) more" else empty end)' <<<"${view}")"
+    if [[ -n "${failed}" ]]; then
+        # 再実行がまた失敗したときも報告するよう、失敗した check の完了時刻も鍵に含める。
+        fail_sig="$(jq -r '[.checks[] | select(.bucket == "fail") | "\(.name)@\(.at)"] | sort | join(",")' \
+            <<<"${view}" | cksum | cut -d' ' -f1)"
+        if ! already_reported "${head} fail ${fail_sig}"; then
+            record "${head} fail ${fail_sig}"
+            finish 1 "CI failed: ${url}" "${failed}"
+        fi
+        return 0
+    fi
+    pending="$(jq '[.checks[] | select(.bucket == "pending")] | length' <<<"${view}")"
+    if [[ "${pending}" -gt 0 || "${head_changed}" == true ]]; then
+        pass_names=""
+        return 0
+    fi
+    if already_reported "${head} pass"; then
+        pass_names=""
+        return 0
+    fi
+    names="${head} $(jq -c '[.checks[].name] | sort' <<<"${view}")"
+    if [[ "${names}" != "${pass_names}" ]]; then
+        pass_names="${names}"
+        pass_seen=${SECONDS}
+        return 0
+    fi
+    [[ $((SECONDS - pass_seen)) -ge "${interval}" ]] || return 0
+    record "${head} pass"
+    finish 0 "CI passed (${n} checks): ${url}"
+}
+
+already_reported() {
+    [[ "${fresh}" == false ]] && grep -qxF "$1" "${reported_dir}/${key}" 2>/dev/null
+}
+# 記録に失敗しても、報告は出して終わる。古い head の記録は今の head の分だけ残して消す。
+record() {
+    local tmp
+    tmp="$(mktemp "${reported_dir}/${key}.XXXXXX" 2>/dev/null)" || return 0
+    {
+        grep -F "${1%% *} " "${reported_dir}/${key}" 2>/dev/null || true
+        echo "$1"
+    } >"${tmp}" || {
+        rm -f "${tmp}"
+        return 0
+    }
+    mv -f "${tmp}" "${reported_dir}/${key}" 2>/dev/null || rm -f "${tmp}"
+    return 0
+}
+
+deadline=0
+[[ "${timeout_s}" -eq 0 ]] || deadline=$((SECONDS + timeout_s))
+
+start_listener
+check_state
+
+while true; do
+    # イベントが届いていても、届かない場合に備えて定期的に読み直す。
+    wait_s=$([[ "${events_usable}" == true ]] && echo 300 || echo "${interval}")
+    # pass を確かめ直す時刻が近ければ、それに合わせて読み直す。
+    if [[ -n "${pass_names}" ]]; then
+        confirm=$((pass_seen + interval - SECONDS))
+        [[ "${confirm}" -ge 1 ]] || confirm="${interval}"
+        [[ "${confirm}" -ge "${wait_s}" ]] || wait_s="${confirm}"
+    fi
+    if [[ "${deadline}" -gt 0 ]]; then
+        remaining=$((deadline - SECONDS))
+        [[ "${remaining}" -gt 0 ]] || finish 8 "timeout: ${url}"
+        [[ "${remaining}" -ge "${wait_s}" ]] || wait_s="${remaining}"
+    fi
+    line=""
+    IFS= read -r -t "${wait_s}" -u 3 line || true
+    # 続けて届いた行 (複数行の状態表示や同時のイベント) はまとめて 1 回の読み直しにする。
+    while IFS= read -r -t 1 -u 3 next; do
+        [[ "${next}" != X* ]] || line="${next}"
+    done
+    case "${line}" in
+    X*)
+        listener_pid=""
+        # すぐ終わったなら使えない (preview が無効など)。読み直しの間隔に切り替える。
+        if [[ $((SECONDS - listener_started)) -lt 15 ]]; then
+            events_usable=false
+        else
+            start_listener
+        fi
+        ;;
+    esac
+    check_state
+done

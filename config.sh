@@ -61,6 +61,8 @@ mkdir -p \
     ~/.config/ghostty/ \
     ~/.config/git/ \
     ~/.claude/ \
+    ~/.claude/hooks/ \
+    ~/.local/bin/ \
     ~/.hammerspoon/ \
     ~/.codex/rules/
 
@@ -77,9 +79,11 @@ for filename in \
     .config/git/sync.sh \
     .claude/keybindings.json \
     .claude/statusline-command.sh \
+    .claude/hooks/pr-watch.sh \
     .p10k.zsh \
     .hammerspoon/init.lua \
-    .codex/rules/gh.rules; do
+    .codex/rules/gh.rules \
+    .local/bin/pr-wait; do
     install_agent_file "src/${filename}" "${HOME}/${filename}"
 done
 
