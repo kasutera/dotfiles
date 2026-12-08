@@ -9,6 +9,7 @@
 #   呼び出しも session_id はメインと同じなので、同じ一覧に入る。
 # - Stop: 一覧のうち開いていて pr-wait が動いていない PR があれば、終了を 1 度だけ止める
 #   (stop_hook_active のときは止めない)。merged / closed は一覧から外す。
+#   draft の PR は止める理由にしない (一覧には残し、Ready になったら止める)。
 #   ついでに古い一覧・記録と、生きていない pid ファイルを消す。
 # - SessionStart (resume / compact): 開いていると確かめた、見張りの無い PR を 1 行で伝える。
 #
@@ -87,9 +88,10 @@ gh_budget() {
     timeout "${left}" gh "$@" 2>/dev/null
 }
 
-# PR の state (OPEN, MERGED, CLOSED) を返す。読めなければ空。
+# PR の state (OPEN, MERGED, CLOSED) を返す。draft の開いた PR は DRAFT。読めなければ空。
 pr_state() {
-    gh_budget pr view "$1" --json state --jq .state
+    gh_budget pr view "$1" --json state,isDraft \
+        --jq 'if .state == "OPEN" and .isDraft then "DRAFT" else .state end'
 }
 
 # shellcheck disable=SC2329 # with_lock から呼ぶ
