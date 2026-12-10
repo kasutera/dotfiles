@@ -80,6 +80,7 @@ for filename in \
     .claude/keybindings.json \
     .claude/statusline-command.sh \
     .claude/hooks/pr-watch.sh \
+    .claude/hooks/session-env-repair.sh \
     .p10k.zsh \
     .hammerspoon/init.lua \
     .codex/rules/gh.rules \
