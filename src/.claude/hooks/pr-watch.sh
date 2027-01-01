@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code の PostToolUse (Bash) / Stop / SessionStart フック。
-# セッションで作った PR を覚え、見張り (~/.local/bin/pr-wait) を張り忘れたまま
+# セッションで作った PR を覚え、見張り (~/bin/pr-wait) を張り忘れたまま
 # 終わろうとしたら止める。再起動や compact の後は、開いた PR が残っていることを伝える。
 #
 # - PostToolUse: 成功した `gh pr create` の出力から PR の URL を拾い、
@@ -171,7 +171,7 @@ Stop)
     [[ ${#unwatched[@]} -gt 0 ]] || exit 0
     jq -nc --arg urls "${unwatched[*]}" '{
         decision: "block",
-        reason: "開いた PR に見張りがありません: \($urls)。PR ごとに `pr-wait <URL>` を Bash の run_in_background で張ってから終えてください。見張りの要らない PR は `gh pr ready --undo <URL>` で draft に戻せば、以後は止めません。"
+        reason: "開いた PR に見張りがありません: \($urls)。PR ごとに `~/bin/pr-wait <URL>` を Bash の run_in_background で張ってから終えてください。見張りの要らない PR は `gh pr ready --undo <URL>` で draft に戻せば、以後は止めません。"
     }'
     ;;
 SessionStart)

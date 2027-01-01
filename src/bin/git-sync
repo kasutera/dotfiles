@@ -22,9 +22,8 @@ physical_dir() {
     [ -n "$1" ] && (cd "$1" 2>/dev/null && pwd -P)
 }
 
-# Runs git in worktree $1. Variables that locate the repository, such as
-# GIT_DIR and GIT_INDEX_FILE, may be exported by the alias for the current
-# worktree, so they are dropped to let -C find the other worktree's own.
+# Runs git in worktree $1. Drop inherited repository-location variables
+# such as GIT_DIR and GIT_INDEX_FILE so -C finds that worktree's own.
 # Settings passed with `git -c` are kept.
 in_worktree() {
     local wt=$1
